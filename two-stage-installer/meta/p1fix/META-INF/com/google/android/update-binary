@@ -27,7 +27,7 @@ done < /proc/mounts
 ui_print "=========================================="
 ui_print " Fix ESP to 512 MiB (userdata untouched)"
 ui_print " 31 nabu_esp    : LBA 2883584..3014655 (512 MiB)"
-ui_print " 32 nabu_system : LBA 3014656..14791135 (45 GiB)"
+ui_print " 32 nabu_system : LBA 3014656..14811135 (45 GiB)"
 ui_print " 33 userdata    : preserved exactly as-is"
 ui_print "=========================================="
 

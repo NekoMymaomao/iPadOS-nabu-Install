@@ -1,8 +1,8 @@
 // part165: Stage-1 partition editor for nabu LUN0.
 // Layout (Scheme B-256):
 //   #31 nabu_esp     : LBA 2883584..3014655   (512 MiB @ 11 GiB)
-//   #32 nabu_system  : LBA 3014656..14791135  (45 GiB exact)
-//   #33 userdata     : from 14791136 (fresh) or preserved in place (fix/apply)
+//   #32 nabu_system  : LBA 3014656..14811135  (45 GiB exact)
+//   #33 userdata     : from 14811136 (fresh) or preserved in place (fix/apply)
 // Slots #1..#30 are never modified. All writes are GPT only; no data/FS is touched.
 // usage:
 //   part165 check <disk>
@@ -88,13 +88,13 @@ int main(int argc,char**argv){
 
     // New geometry: ESP 256 MiB, system 45 GiB exact
     const uint64_t es_s=2883584ULL, es_e=3014655ULL;
-    const uint64_t sy_s=3014656ULL, sy_e=14791135ULL;
+    const uint64_t sy_s=3014656ULL, sy_e=14811135ULL;
     if(sy_e>=tail_aligned){fprintf(stderr,"disk too small\n");return 5;}
 
     // Existing slot #33 userdata (index 32)
     uint8_t saved_ud[128]; memset(saved_ud,0,sizeof(saved_ud));
     int have_slot33_ud=0;
-    uint64_t ud_s=14791136ULL, ud_e=tail_aligned;
+    uint64_t ud_s=14811136ULL, ud_e=tail_aligned;
     if(hdr_count>32 && !entry_empty(ents+32*esz,esz)){
         char nm[40]; entry_name(ents+32*esz,nm,sizeof(nm));
         if(strcmp(nm,"userdata")==0){
