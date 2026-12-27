@@ -20,11 +20,10 @@ DEV=$(getprop ro.product.device 2>/dev/null)
 DISK=/dev/block/sda
 [ -b "$DISK" ] || die "$DISK not found"
 
-# Unmount Android userdata/esp leftovers so BLKRRPART/GPT write is clean
-for m in /sdcard /data/media/0 /data/media /data /metadata /cache; do umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || true; done
-if command -v dmctl >/dev/null 2>&1; then dmctl delete userdata >/dev/null 2>&1 || true; fi
+# Do NOT unmount userdata/sdcard or delete dm devices — keep source images readable.
+# Only unmount our own target partitions (nabu_esp / nabu_system) if mounted:
 while read -r src mnt rest; do
-  case "$src" in /dev/block/sda*|/dev/sda*) umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true ;; esac
+  case "$src" in /dev/block/sda31|/dev/block/sda32) umount "$mnt" 2>/dev/null || true ;; esac
 done < /proc/mounts
 
 ui_print "=========================================="

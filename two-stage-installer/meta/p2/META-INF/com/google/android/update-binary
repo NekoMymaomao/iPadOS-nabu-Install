@@ -30,11 +30,9 @@ DEV=$(getprop ro.product.device 2>/dev/null)
 DISK=/dev/block/sda
 [ -b "$DISK" ] || die "$DISK not found"
 
-# 1. Unmount any sda mounts, verify partition nodes and geometry via C tool
-for m in /sdcard /data/media/0 /data/media /data /metadata /cache; do umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || true; done
-if command -v dmctl >/dev/null 2>&1; then dmctl delete userdata >/dev/null 2>&1 || true; fi
+# Do NOT unmount /sdcard or /data; source OS images live there (encrypted/decrypted by TWRP).
 while read -r src mnt rest; do
-  case "$src" in /dev/block/sda*|/dev/sda*) umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true ;; esac
+  case "$src" in /dev/block/sda31|/dev/block/sda32) umount "$mnt" 2>/dev/null || true ;; esac
 done < /proc/mounts
 
 ui_print "- Verifying kernel block device nodes match new GPT..."
@@ -50,7 +48,7 @@ fi
 # 2. Locate OS / SystemOS raw images
 ui_print "- Locating 20F66 OS & SystemOS raw APFS on device storage..."
 find_file() {
-  for d in /data/media/0/Download /data/media/0 /sdcard/Download /sdcard /external_sd; do
+  for d in /sdcard/Download /sdcard /data/media/0/Download /data/media/0 /external_sd; do
     for n in "$@"; do
       if [ -f "$d/$n" ] && [ -s "$d/$n" ]; then echo "$d/$n"; return 0; fi
     done
@@ -64,9 +62,7 @@ ui_print "  SystemOS: $SO_IMG"
 
 # Re-mount /sdcard (or /data/media) if we unmounted it above so images are readable!
 # Note: on TWRP, /sdcard is FUSE over /data/media/0 or /data/media. Remount via TWRP or direct bind path.
-if ! ls /sdcard/ >/dev/null 2>&1; then mount /data 2>/dev/null || true; fi
-[ -f "$OS_IMG" ] || OS_IMG=$(find_file 20F66-OS.apfs 3.apfs) || die "OS image unreadable after remount"
-[ -f "$SO_IMG" ] || SO_IMG=$(find_file 20F66-SystemOS.apfs) || die "SO image unreadable after remount"
+# Storage remains mounted and readable throughout.
 
 # 3. Decompress Data sparse seed into RAM/tmp
 ui_print "- Preparing 35 GiB Data APFS seed..."
