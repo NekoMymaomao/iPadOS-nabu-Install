@@ -99,26 +99,153 @@ fi
 
 # 6. Build full personalized ADT (same contract as official assemble.py)
 mkdir -p "$MNT/EFI/Nabu16/Payloads"
+# Locate persist (Wi-Fi/BT MACs). Try existing mounts, then mount the block, then debugfs, then user files.
 PERSIST_DIR=""
 PERSIST_MOUNTED=0
-for d in /mnt/vendor/persist /persist /mnt/vendor/persist/persist; do
-  if [ -f "$d/wlan/wlan_mac.bin" ] && [ -f "$d/bluetooth/.bt_nv.bin" ]; then PERSIST_DIR="$d"; break; fi
-done
+PERSIST_SOURCE=""
+
+# 1) any existing mount containing both files
+while read -r src mnt rest; do
+  case "$mnt" in /proc|/sys|/dev|/tmp|/data|/sdcard) continue ;; esac
+  if [ -f "$mnt/wlan/wlan_mac.bin" ] && [ -f "$mnt/bluetooth/.bt_nv.bin" ]; then
+    PERSIST_DIR="$mnt"; PERSIST_SOURCE="existing mount $mnt"; break
+  fi
+done < /proc/mounts
+
+# 2) common paths
 if [ -z "$PERSIST_DIR" ]; then
-  PBLK=$(readlink -f /dev/block/by-name/persist 2>/dev/null || true)
-  if [ -n "$PBLK" ] && [ -b "$PBLK" ]; then
-    mkdir -p /tmp/nabu-persist-ro
-    if mount -t ext4 -o ro,noload "$PBLK" /tmp/nabu-persist-ro 2>/dev/null; then
-      PERSIST_MOUNTED=1
-      if [ -f /tmp/nabu-persist-ro/wlan/wlan_mac.bin ] && [ -f /tmp/nabu-persist-ro/bluetooth/.bt_nv.bin ]; then
-        PERSIST_DIR=/tmp/nabu-persist-ro
+  for d in /mnt/vendor/persist /persist /mnt/vendor/persist/persist /vendor/persist; do
+    if [ -f "$d/wlan/wlan_mac.bin" ] && [ -f "$d/bluetooth/.bt_nv.bin" ]; then
+      PERSIST_DIR="$d"; PERSIST_SOURCE="path $d"; break
+    fi
+  done
+fi
+
+# 3) find persist block device (by-name first, then sysfs PARTNAME)
+PBLK=""
+if [ -z "$PERSIST_DIR" ]; then
+  for p in /dev/block/by-name/persist /dev/block/bootdevice/by-name/persist \
+           /dev/block/platform/soc/1d84000.ufshc/by-name/persist \
+           /dev/block/platform/soc/1da4000.ufshc/by-name/persist; do
+    if [ -e "$p" ]; then
+      r=$(readlink -f "$p" 2>/dev/null || echo "$p")
+      if [ -b "$r" ]; then PBLK="$r"; break; fi
+    fi
+  done
+fi
+if [ -z "$PBLK" ]; then
+  for u in /sys/class/block/sd*/uevent; do
+    if grep -q '^PARTNAME=persist$' "$u" 2>/dev/null; then
+      n=$(basename "$(dirname "$u")")
+      if [ -b "/dev/block/$n" ]; then PBLK="/dev/block/$n"; break; fi
+    fi
+  done
+fi
+if [ -n "$PBLK" ]; then
+  ui_print "- persist block: $PBLK"
+  mkdir -p /tmp/nabu-persist-ro
+  if mount -t ext4 -o ro,noload "$PBLK" /tmp/nabu-persist-ro 2>/tmp/nabu-persist-mount.log; then
+    PERSIST_MOUNTED=1
+  elif mount -t ext4 -o ro "$PBLK" /tmp/nabu-persist-ro 2>>/tmp/nabu-persist-mount.log; then
+    PERSIST_MOUNTED=1
+  elif mount -t f2fs -o ro "$PBLK" /tmp/nabu-persist-ro 2>>/tmp/nabu-persist-mount.log; then
+    PERSIST_MOUNTED=1
+  elif mount -o ro "$PBLK" /tmp/nabu-persist-ro 2>>/tmp/nabu-persist-mount.log; then
+    PERSIST_MOUNTED=1
+  fi
+  if [ "$PERSIST_MOUNTED" = 1 ]; then
+    if [ -f /tmp/nabu-persist-ro/wlan/wlan_mac.bin ] && [ -f /tmp/nabu-persist-ro/bluetooth/.bt_nv.bin ]; then
+      PERSIST_DIR=/tmp/nabu-persist-ro; PERSIST_SOURCE="mounted $PBLK"
+    else
+      W=$(find /tmp/nabu-persist-ro -name 'wlan_mac.bin' 2>/dev/null | head -n 1)
+      B=$(find /tmp/nabu-persist-ro -name '.bt_nv.bin' 2>/dev/null | head -n 1)
+      [ -z "$B" ] && B=$(find /tmp/nabu-persist-ro -name 'bt_nv.bin' 2>/dev/null | head -n 1)
+      if [ -n "$W" ] && [ -n "$B" ]; then
+        mkdir -p /tmp/nabu-persist-user/wlan /tmp/nabu-persist-user/bluetooth
+        cp -f "$W" /tmp/nabu-persist-user/wlan/wlan_mac.bin
+        cp -f "$B" /tmp/nabu-persist-user/bluetooth/.bt_nv.bin
+        PERSIST_DIR=/tmp/nabu-persist-user; PERSIST_SOURCE="found on mounted persist"
+      else
+        ui_print "- persist mounted but expected files not found; listing:"
+        ls -la /tmp/nabu-persist-ro 2>/dev/null
+        ls -la /tmp/nabu-persist-ro/wlan /tmp/nabu-persist-ro/bluetooth 2>/dev/null
+      fi
+    fi
+  else
+    ui_print "- persist mount failed; errors:"
+    cat /tmp/nabu-persist-mount.log 2>/dev/null | tail -n 5
+    if command -v debugfs >/dev/null 2>&1; then
+      mkdir -p /tmp/nabu-persist-user/wlan /tmp/nabu-persist-user/bluetooth
+      debugfs -R "dump wlan/wlan_mac.bin /tmp/nabu-persist-user/wlan/wlan_mac.bin" "$PBLK" >/dev/null 2>&1
+      debugfs -R "dump bluetooth/.bt_nv.bin /tmp/nabu-persist-user/bluetooth/.bt_nv.bin" "$PBLK" >/dev/null 2>&1
+      if [ -s /tmp/nabu-persist-user/wlan/wlan_mac.bin ] && [ -s /tmp/nabu-persist-user/bluetooth/.bt_nv.bin ]; then
+        PERSIST_DIR=/tmp/nabu-persist-user; PERSIST_SOURCE="debugfs $PBLK"
       fi
     fi
   fi
 fi
-[ -n "$PERSIST_DIR" ] || die "cannot read persist (Wi-Fi/BT MAC); refusing to use placeholder MACs"
-"$B/nabuadt" "$P/adt/adt-full-base.bin" "$WORK/kernel.macho.adt" \
-  --persist "$PERSIST_DIR" --rmtfs-dir /dev/block/by-name --new-keys >>"$LOG" 2>&1 || die "nabuadt failed (see $LOG)"
+
+# 4) user-provided files on /sdcard/Download
+if [ -z "$PERSIST_DIR" ]; then
+  for d in /sdcard/Download/nabu-persist /sdcard/Download; do
+    if [ -f "$d/wlan/wlan_mac.bin" ] && [ -f "$d/bluetooth/.bt_nv.bin" ]; then
+      PERSIST_DIR="$d"; PERSIST_SOURCE="user files $d"; break
+    fi
+  done
+fi
+if [ -z "$PERSIST_DIR" ]; then
+  for d in /sdcard/Download /sdcard/Download/nabu-persist; do
+    W=""; B=""
+    [ -f "$d/wlan_mac.bin" ] && W="$d/wlan_mac.bin"
+    [ -f "$d/.bt_nv.bin" ] && B="$d/.bt_nv.bin"
+    [ -z "$B" ] && [ -f "$d/bt_nv.bin" ] && B="$d/bt_nv.bin"
+    if [ -n "$W" ] && [ -n "$B" ]; then
+      mkdir -p /tmp/nabu-persist-user/wlan /tmp/nabu-persist-user/bluetooth
+      cp -f "$W" /tmp/nabu-persist-user/wlan/wlan_mac.bin
+      cp -f "$B" /tmp/nabu-persist-user/bluetooth/.bt_nv.bin
+      PERSIST_DIR=/tmp/nabu-persist-user; PERSIST_SOURCE="user files $d"; break
+    fi
+  done
+fi
+if [ -z "$PERSIST_DIR" ]; then
+  [ "$PERSIST_MOUNTED" = 1 ] && umount /tmp/nabu-persist-ro 2>/dev/null
+  ui_print "!! persist not readable."
+  ui_print "In Android with root, copy these two files to /sdcard/Download:"
+  ui_print "  /mnt/vendor/persist/wlan/wlan_mac.bin -> wlan_mac.bin"
+  ui_print "  /mnt/vendor/persist/bluetooth/.bt_nv.bin -> bt_nv.bin"
+  ui_print "Then flash this zip again."
+  die "cannot read persist (Wi-Fi/BT MAC); refusing to use placeholder MACs"
+fi
+ui_print "- persist source: $PERSIST_SOURCE"
+
+# Locate rmtfs partitions: by-name if complete, else sysfs PARTNAME.
+RMTFS_DIR=/dev/block/by-name
+if [ ! -e "$RMTFS_DIR/modemst1" ] || [ ! -e "$RMTFS_DIR/modemst2" ] || [ ! -e "$RMTFS_DIR/fsg" ] || [ ! -e "$RMTFS_DIR/fsc" ]; then
+  mkdir -p /tmp/nabu-rmtfs
+  for name in modemst1 modemst2 fsg fsc; do
+    found=""
+    for u in /sys/class/block/sd*/uevent; do
+      if grep -q "^PARTNAME=$name$" "$u" 2>/dev/null; then
+        n=$(basename "$(dirname "$u")")
+        if [ -b "/dev/block/$n" ]; then ln -sf "/dev/block/$n" "/tmp/nabu-rmtfs/$name"; found=1; break; fi
+      fi
+    done
+    if [ -z "$found" ]; then
+      [ "$PERSIST_MOUNTED" = 1 ] && umount /tmp/nabu-persist-ro 2>/dev/null
+      die "rmtfs partition $name missing"
+    fi
+  done
+  RMTFS_DIR=/tmp/nabu-rmtfs
+fi
+ui_print "- rmtfs dir: $RMTFS_DIR"
+
+if ! "$B/nabuadt" "$P/adt/adt-full-base.bin" "$WORK/kernel.macho.adt" \
+  --persist "$PERSIST_DIR" --rmtfs-dir "$RMTFS_DIR" --new-keys >>"$LOG" 2>&1; then
+  tail -n 20 "$LOG" 2>/dev/null
+  umount "$MNT" 2>/dev/null
+  [ "$PERSIST_MOUNTED" = 1 ] && umount /tmp/nabu-persist-ro 2>/dev/null
+  die "nabuadt failed (see $LOG)"
+fi
 [ -s "$WORK/kernel.macho.adt" ] || die "kernel.macho.adt missing after nabuadt"
 cp -f "$WORK/kernel.macho.adt" "$MNT/EFI/Nabu16/Payloads/kernel.macho.adt" || die "copy kernel.macho.adt failed"
 sync
