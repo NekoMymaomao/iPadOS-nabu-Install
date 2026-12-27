@@ -97,28 +97,33 @@ else
   ui_print "- ESP is only $((ESP_BYTES / 1024 / 1024)) MiB; skipping duplicate bootstrap.apfs copy."
 fi
 
-# 6. Build personalized ADT (Wi-Fi/BT MAC from persist)
-RAM_MB=$(awk '/MemTotal/{printf "%d", $2/1024; exit}' /proc/meminfo 2>/dev/null || echo 6144)
-if [ "$RAM_MB" -gt 7168 ]; then TPL="$P/adt/adt-8g.bin"; else TPL="$P/adt/adt-6g.bin"; fi
-WIFI_HEX="a2b2c3d4e5f6"; BT_HEX="010203040506"
-PBLK=$(readlink -f /dev/block/by-name/persist 2>/dev/null || echo "")
-if [ -n "$PBLK" ] && [ -b "$PBLK" ]; then
-  mkdir -p /tmp/persist-ro
-  if mount -t ext4 -o ro,noload "$PBLK" /tmp/persist-ro 2>/dev/null; then
-    if [ -f /tmp/persist-ro/wlan/wlan_mac.bin ] && [ "$(stat -c %s /tmp/persist-ro/wlan/wlan_mac.bin 2>/dev/null)" = "6" ]; then
-      WIFI_HEX=$(od -An -tx1 /tmp/persist-ro/wlan/wlan_mac.bin | tr -d ' \n')
+# 6. Build full personalized ADT (same contract as official assemble.py)
+mkdir -p "$MNT/EFI/Nabu16/Payloads"
+PERSIST_DIR=""
+PERSIST_MOUNTED=0
+for d in /mnt/vendor/persist /persist /mnt/vendor/persist/persist; do
+  if [ -f "$d/wlan/wlan_mac.bin" ] && [ -f "$d/bluetooth/.bt_nv.bin" ]; then PERSIST_DIR="$d"; break; fi
+done
+if [ -z "$PERSIST_DIR" ]; then
+  PBLK=$(readlink -f /dev/block/by-name/persist 2>/dev/null || true)
+  if [ -n "$PBLK" ] && [ -b "$PBLK" ]; then
+    mkdir -p /tmp/nabu-persist-ro
+    if mount -t ext4 -o ro,noload "$PBLK" /tmp/nabu-persist-ro 2>/dev/null; then
+      PERSIST_MOUNTED=1
+      if [ -f /tmp/nabu-persist-ro/wlan/wlan_mac.bin ] && [ -f /tmp/nabu-persist-ro/bluetooth/.bt_nv.bin ]; then
+        PERSIST_DIR=/tmp/nabu-persist-ro
+      fi
     fi
-    if [ -f /tmp/persist-ro/bluetooth/.bt_nv.bin ] && [ "$(stat -c %s /tmp/persist-ro/bluetooth/.bt_nv.bin 2>/dev/null)" = "6" ]; then
-      BT_HEX=$(od -An -tx1 /tmp/persist-ro/bluetooth/.bt_nv.bin | tr -d ' \n')
-    fi
-    umount /tmp/persist-ro 2>/dev/null || umount -l /tmp/persist-ro 2>/dev/null || true
   fi
 fi
-mkdir -p "$MNT/EFI/Nabu16/Payloads"
-"$B/mkadt" "$TPL" "$MNT/EFI/Nabu16/Payloads/kernel.macho.adt" "$WIFI_HEX" "$BT_HEX" >>"$LOG" 2>&1 || die "mkadt failed"
-[ -s "$MNT/EFI/Nabu16/Payloads/kernel.macho.adt" ] || die "kernel.macho.adt missing after mkadt"
+[ -n "$PERSIST_DIR" ] || die "cannot read persist (Wi-Fi/BT MAC); refusing to use placeholder MACs"
+"$B/nabuadt" "$P/adt/adt-full-base.bin" "$WORK/kernel.macho.adt" \
+  --persist "$PERSIST_DIR" --rmtfs-dir /dev/block/by-name --new-keys >>"$LOG" 2>&1 || die "nabuadt failed (see $LOG)"
+[ -s "$WORK/kernel.macho.adt" ] || die "kernel.macho.adt missing after nabuadt"
+cp -f "$WORK/kernel.macho.adt" "$MNT/EFI/Nabu16/Payloads/kernel.macho.adt" || die "copy kernel.macho.adt failed"
 sync
 umount "$MNT" 2>/dev/null || umount -l "$MNT" 2>/dev/null || true
+if [ "$PERSIST_MOUNTED" = 1 ]; then umount /tmp/nabu-persist-ro 2>/dev/null || umount -l /tmp/nabu-persist-ro 2>/dev/null || true; fi
 cp -f "$P/boot.img" /sdcard/Download/boot-16.5.img 2>/dev/null || cp -f "$P/boot.img" /data/media/0/boot-16.5.img 2>/dev/null || true
 
 ui_print ""

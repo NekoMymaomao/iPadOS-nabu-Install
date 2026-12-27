@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the two offline TWRP stage packages (Scheme B: 31 ESP 128M / 32 system 46G / 33 userdata rest).
+# Build the two offline TWRP stage packages (31 ESP 512M / 32 system 45G / 33 userdata preserved).
 # Usage: bash two-stage-installer/build-zips.sh [out_dir]
 set -euo pipefail
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -23,7 +23,7 @@ else
 fi
 $CC -static -O2 -o "$WORK/part165" "$HERE/src/part165.c"
 $CC -static -O2 -o "$WORK/flash165" "$HERE/src/flash165.c"
-$CC -static -O2 -o "$WORK/mkadt" "$HERE/src/mkadt.c"
+$CC -static -O2 -o "$WORK/nabuadt" "$HERE/src/nabuadt.c"
 
 pack() {
   python3 - "$1" "$2" <<'PY'
@@ -53,7 +53,7 @@ cp "$HERE/meta/p1/说明.txt" "$P1/说明.txt"
 chmod 755 "$P1/META-INF/com/google/android/update-binary"
 
 mkdir -p "$P2/bin" "$P2/payload" "$P2/META-INF/com/google/android"
-cp "$WORK/flash165" "$WORK/mkadt" "$HERE/prebuilt/mkfs.fat" "$HERE/prebuilt/zstd" "$P2/bin/"
+cp "$WORK/flash165" "$WORK/nabuadt" "$HERE/prebuilt/mkfs.fat" "$HERE/prebuilt/zstd" "$P2/bin/"
 chmod 755 "$P2/bin/"*
 cp -r "$HERE/esp" "$P2/payload/esp"
 mkdir -p "$P2/payload/adt" "$P2/payload/apfs"
