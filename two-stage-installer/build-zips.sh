@@ -65,7 +65,16 @@ cp "$HERE/meta/p2/META-INF/com/google/android/updater-script" "$P2/META-INF/com/
 cp "$HERE/meta/p2/说明.txt" "$P2/说明.txt"
 chmod 755 "$P2/META-INF/com/google/android/update-binary"
 
+PFIX="$WORK/p1fix"
+mkdir -p "$PFIX/bin" "$PFIX/META-INF/com/google/android"
+cp "$WORK/part165" "$PFIX/bin/part165"; chmod 755 "$PFIX/bin/part165"
+cp "$HERE/meta/p1fix/META-INF/com/google/android/update-binary" "$PFIX/META-INF/com/google/android/update-binary"
+cp "$HERE/meta/p1fix/META-INF/com/google/android/updater-script" "$PFIX/META-INF/com/google/android/updater-script"
+cp "$HERE/meta/p1fix/说明.txt" "$PFIX/说明.txt"
+chmod 755 "$PFIX/META-INF/com/google/android/update-binary"
+
 mkdir -p "$OUT"
-pack "$P1" "$OUT/iPadOS16.5-Step1-Partition-31ESP-32SYS-33USER.zip"
-pack "$P2" "$OUT/iPadOS16.5-Step2-Format-Install-31ESP-32SYS.zip"
+pack "$P1" "$OUT/iPadOS16.5-Step1-Partition-256MESP-45GSYS.zip"
+pack "$P2" "$OUT/iPadOS16.5-Step2-Format-Install-256MESP-45GSYS.zip"
+pack "$PFIX" "$OUT/iPadOS16.5-Fix-ESP256M-KeepUserdata.zip"
 (cd "$OUT" && sha256sum *.zip > SHA256SUMS.txt)

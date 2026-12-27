@@ -1,0 +1,43 @@
+#!/sbin/sh
+# Minimal GPT fix: enlarge ESP to 256 MiB and set system to 45 GiB.
+# ONLY updates GPT slots #31 and #32. Slot #33 userdata and slots #1..#30 stay byte-identical.
+OUTFD=${2:-1}
+ZIPFILE="$3"
+[ -f "$ZIPFILE" ] || ZIPFILE=/sdcard/$(basename "$0")
+WORK=/tmp/nabu165-fix
+rm -rf "$WORK"; mkdir -p "$WORK"
+ui_print() {
+  if [ -e "/proc/self/fd/$OUTFD" ]; then
+    printf 'ui_print %s\nui_print\n' "$1" > "/proc/self/fd/$OUTFD" 2>/dev/null || echo "$1"
+  else echo "$1"; fi
+}
+die() { ui_print "!! FAILED: $1"; exit 1; }
+
+unzip -o "$ZIPFILE" 'bin/*' -d "$WORK" >/dev/null 2>&1 || die "unzip failed"
+chmod 755 "$WORK/bin/part165"
+DEV=$(getprop ro.product.device 2>/dev/null)
+[ "$DEV" = "nabu" ] || die "device '$DEV' is not nabu"
+DISK=/dev/block/sda
+[ -b "$DISK" ] || die "$DISK not found"
+
+while read -r src mnt rest; do
+  case "$src" in /dev/block/sda31|/dev/block/sda32) umount "$mnt" 2>/dev/null || true ;; esac
+done < /proc/mounts
+
+ui_print "=========================================="
+ui_print " Fix ESP to 256 MiB (userdata untouched)"
+ui_print " 31 nabu_esp    : LBA 2883584..2949119 (256 MiB)"
+ui_print " 32 nabu_system : LBA 2949120..14745599 (45 GiB)"
+ui_print " 33 userdata    : preserved exactly as-is"
+ui_print "=========================================="
+
+"$WORK/bin/part165" fix "$DISK" || die "GPT fix refused or failed (see /tmp/part165-old-gpt.bin backup)"
+
+ui_print ""
+ui_print "=================================================="
+ui_print " FIX DONE. GPT written & verified."
+ui_print " userdata (slot 33) was NOT modified."
+ui_print " Now REBOOT -> Recovery, then flash:"
+ui_print "   iPadOS16.5-第2步-刷前格式化写入包.zip"
+ui_print "=================================================="
+exit 0

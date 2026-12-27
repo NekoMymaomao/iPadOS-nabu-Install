@@ -1,17 +1,17 @@
-iPadOS 16.5 方案乙 - 第1步：只分区（31 ESP / 32 系统 / 33 安卓）
+iPadOS 16.5 - 第1步：只分区（31 ESP 256M / 32 系统 45G / 33 安卓）
 ======================================================
-分区规格（清除 31 号及以后所有旧分区，前 30 个槽位绝不动）：
-  #31 nabu_esp      : LBA 2883584..2916351    (128 MiB)
-  #32 nabu_system   : LBA 2916352..14974975   (46 GiB 整)
-  #33 userdata      : LBA 14974976..30670591  (~59.89 GiB，安卓排最后占满剩余)
+分区规格（前 30 个槽位绝不动）：
+  #31 nabu_esp      : LBA 2883584..2949119    (256 MiB)
+  #32 nabu_system   : LBA 2949120..14745599   (45 GiB 整)
+  #33 userdata      : 若原来 33 号已有 userdata，则原样保留（不改起点/大小/GUID）；
+                      否则新建为 LBA 14745600..30670591（占满剩余）。
 
-为什么 iPadOS 在前、安卓在后：
-  iPadOS 的 ESP 和系统窗口起点永远固定在 11 GiB 后，以后就算重调安卓大小也不用动 iPadOS。
+注意：本包只写 GPT，不格式化、不写系统镜像。
+如果当前平板已经是 31 ESP / 32 系统 / 33 userdata，且你不想动 userdata，
+请用“iPadOS16.5-修复ESP256M-不动userdata.zip”更稳（只改 31/32）。
 
 使用方法：
-  1. 在 TWRP 里安装本 zip。
-  2. 看到 STAGE-1 DONE 后，必须【重启进 Recovery】（Reboot -> Recovery），让内核加载新分区表。
+  1. TWRP 里安装本 zip。
+  2. 看到 STAGE-1 DONE 后，必须【重启进 Recovery】让内核重新读分区表。
   3. 重启回来后刷第2步包：iPadOS16.5-第2步-刷前格式化写入包.zip。
-
-刷第2步前准备：
-  把 20F66-OS.apfs 和 20F66-SystemOS.apfs 放到平板 /sdcard/Download/（或 /data/media/0/Download/），不要压缩。
+  4. 刷前把 20F66-OS.apfs 和 20F66-SystemOS.apfs 放到 /sdcard/Download/。

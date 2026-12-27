@@ -65,7 +65,7 @@ ui_print "  SystemOS: $SO_IMG"
 # Storage remains mounted and readable throughout.
 
 # 3. Decompress Data sparse seed into RAM/tmp
-ui_print "- Preparing 35 GiB Data APFS seed..."
+ui_print "- Preparing 34 GiB Data APFS seed..."
 "$B/zstd" -dc "$P/apfs/data-sparse.bin.zst" > "$WORK/ds.bin" 2>>"$LOG" || busybox zstd -dc "$P/apfs/data-sparse.bin.zst" > "$WORK/ds.bin" 2>>"$LOG" || die "zstd decompress failed"
 # fallback to busybox zstd if binary not executable
 if [ ! -s "$WORK/ds.bin" ]; then busybox zstd -d -c "$P/apfs/data-sparse.bin.zst" > "$WORK/ds.bin" 2>>"$LOG" || die "zstd fallback failed"; fi

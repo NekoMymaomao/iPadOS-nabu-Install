@@ -4,7 +4,7 @@
 // usage:
 //   flash165 check    <sysdev> <espdev>
 //   flash165 prepare  <sysdev> <os_img> <so_img> <ds_bin> <hdr_bin>
-//     -> writes NABUINIT marker, OS, SystemOS, zero gap, zero 35G Data + extents, zero 1G log,
+//     -> writes NABUINIT marker, OS, SystemOS, zero gap, zero 34G Data + extents, zero 1G log,
 //        readback-verifies OS & SystemOS SHA256, writes SHNGROOT header last, fsyncs.
 // (ESP format + copy + ADT is done in shell between check and prepare or after prepare.)
 
@@ -24,20 +24,20 @@
 
 #define MIB (1024ULL*1024ULL)
 #define GIB (1024ULL*1024*1024ULL)
-#define SYS_START_SEC512 (2916352ULL*8ULL)
-#define SYS_SIZE_SEC512  (46ULL*GIB/512ULL)
+#define SYS_START_SEC512 (2949120ULL*8ULL)
+#define SYS_SIZE_SEC512  (45ULL*GIB/512ULL)
 #define ESP_START_SEC512 (2883584ULL*8ULL)
-#define ESP_SIZE_SEC512  (128ULL*MIB/512ULL)
+#define ESP_SIZE_SEC512  (256ULL*MIB/512ULL)
 
 #define OS_OFF   (1ULL*MIB)
 #define OS_LEN   5091885056ULL
 #define SO_OFF   6442450944ULL
 #define SO_LEN   2665480192ULL
 #define DATA_OFF (10ULL*GIB)
-#define DATA_LEN (35ULL*GIB)
-#define LOG_OFF  (45ULL*GIB)
+#define DATA_LEN (34ULL*GIB)
+#define LOG_OFF  (44ULL*GIB)
 #define LOG_LEN  (1ULL*GIB)
-#define PART_LEN (46ULL*GIB)
+#define PART_LEN (45ULL*GIB)
 
 static const char *OS_SHA = "57318aff633bd363e9655ec480f7bfed0fc1865ea7d95ff73b7774608a1e51d3";
 static const char *SO_SHA = "c154d02eabfb7a24935b48d4afa847c579d0d6326e67bc90c3f185fd53f436f2";
@@ -186,8 +186,8 @@ int main(int argc,char**argv){
         if(hash_range(fd,SO_OFF,SO_LEN,hex)||strcmp(hex,SO_SHA)){fprintf(stderr,"FAIL: SystemOS readback SHA256 mismatch: %s\n",hex);close(fd);return 7;}
         printf("SystemOS SHA256 verified: %s\n",hex); fflush(stdout);
 
-        // 4. Zero 35 GiB Data window + write seed extents (Data seed is full-file backed by zeroes -> exact)
-        printf("STEP 4/6: zeroing 35 GiB Data window and writing clean APFS seed...\n"); fflush(stdout);
+        // 4. Zero 34 GiB Data window + write seed extents (Data seed is full-file backed by zeroes -> exact)
+        printf("STEP 4/6: zeroing 34 GiB Data window and writing clean APFS seed...\n"); fflush(stdout);
         if(discard_or_zero(fd,DATA_OFF,DATA_LEN,&tot)){close(fd);return 8;}
         if(write_sparse_ds(fd,DATA_OFF,argv[5])){fprintf(stderr,"FAIL writing Data sparse extents\n");close(fd);return 9;}
         fsync(fd); sync();
