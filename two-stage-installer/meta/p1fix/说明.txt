@@ -1,8 +1,7 @@
-iPadOS 16.5 - 修复 ESP 到 256M（不动 userdata）
+iPadOS 16.5 - 修复 ESP 到 512M（不动 userdata）
 ======================================================
-用途：当前已经是 31 ESP(128M) / 32 系统(46G) / 33 userdata(14974976..30670591)
-的布局时，只把 31 扩到 256 MiB、32 改成 45 GiB，让 ESP 能放下
-kernel.macho + bootstrap（约 197.5 MiB）。
+用途：当前是 31 ESP / 32 系统 / 33 userdata 的布局时，只把 31 扩到 512 MiB、
+32 改成 45 GiB，让 ESP 能放下原版安装包的完整文件（约 363 MiB，且 FAT32 合法）。
 
 严格保证：
   - 只修改 GPT 的第 31、32 槽位；
@@ -13,4 +12,4 @@ kernel.macho + bootstrap（约 197.5 MiB）。
   1. TWRP 里刷本 zip。
   2. 看到 FIX DONE 后，Reboot -> Recovery 重启一次。
   3. 刷新版第2步包：iPadOS16.5-第2步-刷前格式化写入包.zip
-     （会格式化 256M 的 sda31、重写 45G 的 sda32，不会碰 sda33 userdata）。
+     （会格式化 512M 的 sda31、重写 45G 的 sda32，不会碰 sda33 userdata）。

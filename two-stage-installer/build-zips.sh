@@ -74,7 +74,7 @@ cp "$HERE/meta/p1fix/说明.txt" "$PFIX/说明.txt"
 chmod 755 "$PFIX/META-INF/com/google/android/update-binary"
 
 mkdir -p "$OUT"
-pack "$P1" "$OUT/iPadOS16.5-Step1-Partition-256MESP-45GSYS.zip"
-pack "$P2" "$OUT/iPadOS16.5-Step2-Format-Install-256MESP-45GSYS.zip"
-pack "$PFIX" "$OUT/iPadOS16.5-Fix-ESP256M-KeepUserdata.zip"
+pack "$P1" "$OUT/iPadOS16.5-Step1-Partition-512MESP-45GSYS.zip"
+pack "$P2" "$OUT/iPadOS16.5-Step2-Format-Install-512MESP-45GSYS.zip"
+pack "$PFIX" "$OUT/iPadOS16.5-Fix-ESP512M-KeepUserdata.zip"
 (cd "$OUT" && sha256sum *.zip > SHA256SUMS.txt)

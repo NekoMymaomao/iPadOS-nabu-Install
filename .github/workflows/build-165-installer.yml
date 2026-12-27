@@ -43,9 +43,9 @@ jobs:
         with:
           name: ipados-16.5-two-stage-installer
           path: |
-            out/iPadOS16.5-Step1-Partition-256MESP-45GSYS.zip
-            out/iPadOS16.5-Step2-Format-Install-256MESP-45GSYS.zip
-            out/iPadOS16.5-Fix-ESP256M-KeepUserdata.zip
+            out/iPadOS16.5-Step1-Partition-512MESP-45GSYS.zip
+            out/iPadOS16.5-Step2-Format-Install-512MESP-45GSYS.zip
+            out/iPadOS16.5-Fix-ESP512M-KeepUserdata.zip
             out/SHA256SUMS.txt
       - name: Publish to GitHub Release
         if: inputs.publish != false && github.event_name == 'workflow_dispatch'
@@ -62,18 +62,18 @@ jobs:
           Layout (Scheme B — GPT slots #31/#32/#33, slots #1..#30 untouched):
           | Slot | Name | Size | Start LBA (4096B) |
           |---|---|---|---|
-          | #31 | nabu_esp | 256 MiB | 2883584 (11 GiB) |
-          | #32 | nabu_system | 45 GiB exact | 2949120 |
-          | #33 | userdata (Android) | preserved or fresh | preserved / 14745600 |
+          | #31 | nabu_esp | 512 MiB | 2883584 (11 GiB) |
+          | #32 | nabu_system | 45 GiB exact | 3014656 |
+          | #33 | userdata (Android) | preserved or fresh | preserved / 14791136 |
 
           ### Flash Order (TWRP)
           1. Put \`20F66-OS.apfs\` and \`20F66-SystemOS.apfs\` (uncompressed) into \`/sdcard/Download/\` on the tablet.
-          2. Flash **iPadOS16.5-Step1-Partition-256MESP-45GSYS.zip** -> \`Reboot -> Recovery\` (mandatory so kernel reloads GPT).
-          3. Back in TWRP, flash **iPadOS16.5-Step2-Format-Install-256MESP-45GSYS.zip**. It verifies kernel block geometry, formats sda31 ESP as FAT32, writes OS/SystemOS/35G Data + log reserve, commits SHNGROOT(NABUDYN2) with SHA256 readback, and builds ADT.
+          2. Flash **iPadOS16.5-Step1-Partition-512MESP-45GSYS.zip** -> \`Reboot -> Recovery\` (mandatory so kernel reloads GPT).
+          3. Back in TWRP, flash **iPadOS16.5-Step2-Format-Install-512MESP-45GSYS.zip**. It verifies kernel block geometry, formats sda31 ESP as FAT32, writes OS/SystemOS/35G Data + log reserve, commits SHNGROOT(NABUDYN2) with SHA256 readback, and builds ADT.
           4. Reboot to bootloader: \`fastboot boot boot-16.5.img\` (inside Step2 ZIP at \`payload/boot.img\`)."
           fi
           gh release upload "$TAG" --clobber \
-            out/iPadOS16.5-Step1-Partition-256MESP-45GSYS.zip \
-            out/iPadOS16.5-Step2-Format-Install-256MESP-45GSYS.zip \
-            out/iPadOS16.5-Fix-ESP256M-KeepUserdata.zip \
+            out/iPadOS16.5-Step1-Partition-512MESP-45GSYS.zip \
+            out/iPadOS16.5-Step2-Format-Install-512MESP-45GSYS.zip \
+            out/iPadOS16.5-Fix-ESP512M-KeepUserdata.zip \
             out/SHA256SUMS.txt

@@ -1,14 +1,21 @@
-iPadOS 16.5 - 第1步：只分区（31 ESP 256M / 32 系统 45G / 33 安卓）
+iPadOS 16.5 - 第1步：只分区（31 ESP 512M / 32 系统 45G / 33 安卓）
 ======================================================
 分区规格（前 30 个槽位绝不动）：
-  #31 nabu_esp      : LBA 2883584..2949119    (256 MiB)
-  #32 nabu_system   : LBA 2949120..14745599   (45 GiB 整)
+  #31 nabu_esp      : LBA 2883584..3014655    (512 MiB)
+  #32 nabu_system   : LBA 3014656..14791135   (45 GiB 整)
   #33 userdata      : 若原来 33 号已有 userdata，则原样保留（不改起点/大小/GUID）；
-                      否则新建为 LBA 14745600..30670591（占满剩余）。
+                      否则新建为 LBA 14791136..30670591（占满剩余）。
+
+为什么 ESP 用 512M 而不是 256M：
+  1) 磁盘逻辑扇区是 4096 字节，FAT32 至少要 65525 个簇，256M 只有 65376 个簇，
+     mkfs.fat 会警告 "Not enough clusters for a 32 bit FAT!"，UEFI 可能不认；
+  2) 原版安装包在 ESP 里放 bootstrap-install.apfs 和 bootstrap.apfs 两份
+     （各约 139 MiB）+ kernel.macho(58 MiB) + ADT(9.4 MiB)，合计约 363 MiB。
+  所以 512M 是能照搬原版放置方式的最小稳妥值。
 
 注意：本包只写 GPT，不格式化、不写系统镜像。
 如果当前平板已经是 31 ESP / 32 系统 / 33 userdata，且你不想动 userdata，
-请用“iPadOS16.5-修复ESP256M-不动userdata.zip”更稳（只改 31/32）。
+请用“iPadOS16.5-修复ESP512M-不动userdata.zip”更稳（只改 31/32）。
 
 使用方法：
   1. TWRP 里安装本 zip。

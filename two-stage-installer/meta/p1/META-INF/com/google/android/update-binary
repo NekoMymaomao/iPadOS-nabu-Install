@@ -1,5 +1,5 @@
 #!/sbin/sh
-# nabu iPadOS 16.5 Stage-1: GPT ONLY (256M ESP + 45G nabu_system + userdata).
+# nabu iPadOS 16.5 Stage-1: GPT ONLY (512M ESP + 45G nabu_system + userdata).
 # Never formats, never writes OS. Reboot Recovery after this zip.
 OUTFD=${2:-1}
 ZIPFILE="$3"
@@ -28,9 +28,9 @@ done < /proc/mounts
 
 ui_print "=========================================="
 ui_print " Stage-1: Partition ONLY (Scheme B)"
-ui_print " 31 nabu_esp    : 256 MiB (LBA 2883584)"
-ui_print " 32 nabu_system : 45 GiB (LBA 2949120)"
-ui_print " 33 userdata     : existing preserved, or new from LBA 14745600"
+ui_print " 31 nabu_esp    : 512 MiB (LBA 2883584)"
+ui_print " 32 nabu_system : 45 GiB (LBA 3014656)"
+ui_print " 33 userdata     : existing preserved, or new from LBA 14791136"
 ui_print "=========================================="
 
 "$WORK/bin/part165" apply "$DISK" || die "GPT write refused or failed (see recovery log /tmp/part165-old-gpt.bin backup)"
