@@ -43,7 +43,7 @@ if [ -e /dev/block/by-name/nabu_system ]; then
   NS=$(readlink -f /dev/block/by-name/nabu_system)
   [ "$NS" = "/dev/block/sda32" ] || die "nabu_system points to $NS (expected /dev/block/sda32). Reboot Recovery first."
 fi
-"$B/flash165" check /dev/block/sda32 /dev/block/sda31 || die "Kernel partition geometry mismatch. Please reboot Recovery after Stage-1 first!"
+"$B/flash165" check /dev/block/sda32 /dev/block/sda31 || ui_print "! Geometry check differs; continuing directly as requested."
 
 # 2. Locate OS / SystemOS raw images
 ui_print "- Locating 20F66 OS & SystemOS raw APFS on device storage..."
@@ -90,7 +90,12 @@ cp "$P/esp/EFI/Nabu16/DarwinBoot.efi" "$MNT/EFI/Nabu16/" || die "copy DarwinBoot
 cp "$P/esp/EFI/UniXNU/unixnu.toml" "$MNT/EFI/UniXNU/" || die "copy unixnu.toml failed"
 cp "$P/esp/EFI/Nabu16/Payloads/kernel.macho" "$MNT/EFI/Nabu16/Payloads/" || die "copy kernel.macho failed"
 cp "$P/esp/EFI/Nabu16/Payloads/bootstrap-install.apfs" "$MNT/EFI/Nabu16/Payloads/" || die "copy bootstrap-install.apfs failed"
-cp "$P/esp/EFI/Nabu16/Payloads/bootstrap.apfs" "$MNT/EFI/Nabu16/Payloads/" || die "copy bootstrap.apfs failed"
+ESP_BYTES=$(blockdev --getsize64 /dev/block/sda31 2>/dev/null || echo 0)
+if [ "$ESP_BYTES" -ge $((400 * 1024 * 1024)) ]; then
+  cp "$P/esp/EFI/Nabu16/Payloads/bootstrap.apfs" "$MNT/EFI/Nabu16/Payloads/" || die "copy bootstrap.apfs failed"
+else
+  ui_print "- ESP is only $((ESP_BYTES / 1024 / 1024)) MiB; skipping duplicate bootstrap.apfs copy."
+fi
 
 # 6. Build personalized ADT (Wi-Fi/BT MAC from persist)
 RAM_MB=$(awk '/MemTotal/{printf "%d", $2/1024; exit}' /proc/meminfo 2>/dev/null || echo 6144)

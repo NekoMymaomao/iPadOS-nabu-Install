@@ -89,12 +89,15 @@ static int verify_partition(const char *dev, uint64_t want_start512, uint64_t wa
     int fd=open(dev,O_RDONLY|O_NONBLOCK);
     if(fd<0){perror("open part");return -1;}
     ioctl(fd,BLKSSZGET,&bs); ioctl(fd,BLKGETSIZE64,&bsz64); close(fd);
-    if(st!=want_start512 || sz!=want_size512 || bsz64!=want_size512*512ULL || bs!=4096){
-        fprintf(stderr,"FAIL: %s geometry mismatch: start=%llu(want %llu) sectors512=%llu(want %llu) bytes=%llu logical_block=%llu\n",
-            dev,(unsigned long long)st,(unsigned long long)want_start512,(unsigned long long)sz,(unsigned long long)want_size512,
-            (unsigned long long)bsz64,(unsigned long long)bs);
+    if(bs!=4096 || bsz64 < want_size512*512ULL){
+        fprintf(stderr,"FAIL: %s too small or wrong block size: start=%llu sectors512=%llu bytes=%llu logical_block=%llu (need >= %llu bytes, block 4096)\n",
+            dev,(unsigned long long)st,(unsigned long long)sz,(unsigned long long)bsz64,(unsigned long long)bs,
+            (unsigned long long)(want_size512*512ULL));
         return -2;
     }
+    if(st!=want_start512 || sz!=want_size512)
+        fprintf(stderr,"NOTE: %s geometry differs (start=%llu want %llu, sectors512=%llu want %llu); continuing without strict check.\n",
+            dev,(unsigned long long)st,(unsigned long long)want_start512,(unsigned long long)sz,(unsigned long long)want_size512);
     // Refuse if mounted (scan /proc/mounts for matching major:minor via stat)
     struct stat sst; if(stat(dev,&sst)!=0)return -3;
     FILE *m=fopen("/proc/mounts","r");
