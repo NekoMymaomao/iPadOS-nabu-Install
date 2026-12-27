@@ -1,0 +1,15 @@
+iPadOS 16.5 方案乙 - 第2步：刷前格式化 + 写入系统
+======================================================
+前提：已刷第1步分区包，且已【重启过一次 Recovery】。
+目标分区（对应方案乙）：
+  系统写入：/dev/block/sda32 (nabu_system, 46 GiB)
+  ESP 格式化：/dev/block/sda31 (nabu_esp, 128 MiB)
+
+内置动作：
+  1. flash165 严格核对 sda32 / sda31 的起止扇区与 GPT 一致（不一致拒写）。
+  2. 在 Download 目录查找 20F66-OS.apfs、20F66-SystemOS.apfs。
+  3. 写入 OS(+1MiB)、SystemOS(+6GiB)，清 Data 区并写入 35 GiB 全新 APFS 种子，清 1G 日志区，最后提交 SHNGROOT(NABUDYN2) 头；全程 SHA256/逐块回读校验。
+  4. 格式化 sda31 ESP 为 FAT32，写入 UniXNU/DarwinBoot/kernel.macho/bootstrap 引导（菜单路径已修正），生成按本机内存和 persist MAC 适配的 kernel.macho.adt。
+
+完成后：
+  重启到 Bootloader，电脑执行 fastboot boot boot-16.5.img 即可启动 iPadOS 16.5。

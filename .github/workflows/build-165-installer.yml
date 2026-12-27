@@ -1,0 +1,77 @@
+name: Build 16.5 Two-Stage TWRP Installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: GitHub Release tag to publish the two ZIPs to (created if missing)
+        required: false
+        default: ipadOS-16.5-installer-v1
+      publish:
+        description: Upload ZIPs to GitHub Release (otherwise only Actions artifact)
+        type: boolean
+        default: true
+  push:
+    paths:
+      - 'two-stage-installer/**'
+      - '.github/workflows/build-165-installer.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install cross compiler
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+      - name: Build Stage-1 & Stage-2 ZIPs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ ! -f two-stage-installer/boot.img ]; then
+            gh release download installer-assets -R NekoMymaomao/iPadOS-nabu-Install \
+              -p installer-payload-assets.tar.gz -D "$RUNNER_TEMP"
+            tar xzf "$RUNNER_TEMP/installer-payload-assets.tar.gz" -C two-stage-installer
+          fi
+          bash two-stage-installer/build-zips.sh out
+      - name: Upload Actions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipados-16.5-two-stage-installer
+          path: |
+            out/iPadOS16.5-Step1-Partition-31ESP-32SYS-33USER.zip
+            out/iPadOS16.5-Step2-Format-Install-31ESP-32SYS.zip
+            out/SHA256SUMS.txt
+      - name: Publish to GitHub Release
+        if: inputs.publish != false && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          TAG="${TAG:-ipadOS-16.5-installer-v1}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" \
+              --title "iPadOS 16.5 Two-Stage TWRP Installer (Scheme B)" \
+              --notes "## iPadOS 16.5 Offline Two-Stage Installer
+
+          Layout (Scheme B — GPT slots #31/#32/#33, slots #1..#30 untouched):
+          | Slot | Name | Size | Start LBA (4096B) |
+          |---|---|---|---|
+          | #31 | nabu_esp | 128 MiB | 2883584 (11 GiB) |
+          | #32 | nabu_system | 46 GiB exact | 2916352 |
+          | #33 | userdata (Android) | ~59.89 GiB (rest) | 14974976 |
+
+          ### Flash Order (TWRP)
+          1. Put \`20F66-OS.apfs\` and \`20F66-SystemOS.apfs\` (uncompressed) into \`/sdcard/Download/\` on the tablet.
+          2. Flash **iPadOS16.5-Step1-Partition-31ESP-32SYS-33USER.zip** -> \`Reboot -> Recovery\` (mandatory so kernel reloads GPT).
+          3. Back in TWRP, flash **iPadOS16.5-Step2-Format-Install-31ESP-32SYS.zip**. It verifies kernel block geometry, formats sda31 ESP as FAT32, writes OS/SystemOS/35G Data + log reserve, commits SHNGROOT(NABUDYN2) with SHA256 readback, and builds ADT.
+          4. Reboot to bootloader: \`fastboot boot boot-16.5.img\` (inside Step2 ZIP at \`payload/boot.img\`)."
+          fi
+          gh release upload "$TAG" --clobber \
+            out/iPadOS16.5-Step1-Partition-31ESP-32SYS-33USER.zip \
+            out/iPadOS16.5-Step2-Format-Install-31ESP-32SYS.zip \
+            out/SHA256SUMS.txt

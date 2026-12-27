@@ -1,0 +1,121 @@
+#!/sbin/sh
+# nabu iPadOS 16.5 Stage-2: Reboot-verified check + format ESP + install OS/SystemOS/Data.
+OUTFD=${2:-1}
+ZIPFILE="$3"
+[ -f "$ZIPFILE" ] || ZIPFILE=/sdcard/$(basename "$0")
+WORK=/tmp/nabu165-p2
+rm -rf "$WORK"; mkdir -p "$WORK"
+LOG=/tmp/nabu165-flash.log
+ui_print() {
+  if [ -e "/proc/self/fd/$OUTFD" ]; then
+    printf 'ui_print %s\nui_print\n' "$1" > "/proc/self/fd/$OUTFD" 2>/dev/null || echo "$1"
+  else echo "$1"; fi
+  echo "$1" >> "$LOG"
+}
+die() { ui_print "!! ERROR: $1"; ui_print "!! Log saved to $LOG"; exit 1; }
+trap 'umount /tmp/nabu-esp 2>/dev/null || true' EXIT
+
+unzip -o "$ZIPFILE" 'bin/*' 'payload/*' -d "$WORK" >>"$LOG" 2>&1 || die "unzip failed"
+chmod -R 755 "$WORK/bin"
+B="$WORK/bin"
+P="$WORK/payload"
+# Static mkfs.fat from package (ARM64)
+export PATH="$B:/sbin:/system/bin:$PATH"
+
+ui_print "=================================================="
+ui_print " Stage-2: Format ESP + Write iPadOS 16.5 (20F66)"
+ui_print "=================================================="
+DEV=$(getprop ro.product.device 2>/dev/null)
+[ "$DEV" = "nabu" ] || die "device '$DEV' is not nabu"
+DISK=/dev/block/sda
+[ -b "$DISK" ] || die "$DISK not found"
+
+# 1. Unmount any sda mounts, verify partition nodes and geometry via C tool
+for m in /sdcard /data/media/0 /data/media /data /metadata /cache; do umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null || true; done
+if command -v dmctl >/dev/null 2>&1; then dmctl delete userdata >/dev/null 2>&1 || true; fi
+while read -r src mnt rest; do
+  case "$src" in /dev/block/sda*|/dev/sda*) umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true ;; esac
+done < /proc/mounts
+
+ui_print "- Verifying kernel block device nodes match new GPT..."
+[ -b /dev/block/sda31 ] || die "/dev/block/sda31 missing! Did you REBOOT Recovery after Stage-1?"
+[ -b /dev/block/sda32 ] || die "/dev/block/sda32 missing! Did you REBOOT Recovery after Stage-1?"
+# Sanity check sda31/sda32 are really our names via by-name symlink if present
+if [ -e /dev/block/by-name/nabu_system ]; then
+  NS=$(readlink -f /dev/block/by-name/nabu_system)
+  [ "$NS" = "/dev/block/sda32" ] || die "nabu_system points to $NS (expected /dev/block/sda32). Reboot Recovery first."
+fi
+"$B/flash165" check /dev/block/sda32 /dev/block/sda31 || die "Kernel partition geometry mismatch. Please reboot Recovery after Stage-1 first!"
+
+# 2. Locate OS / SystemOS raw images
+ui_print "- Locating 20F66 OS & SystemOS raw APFS on device storage..."
+find_file() {
+  for d in /data/media/0/Download /data/media/0 /sdcard/Download /sdcard /external_sd; do
+    for n in "$@"; do
+      if [ -f "$d/$n" ] && [ -s "$d/$n" ]; then echo "$d/$n"; return 0; fi
+    done
+  done
+  return 1
+}
+OS_IMG=$(find_file 20F66-OS.apfs 3.apfs) || die "20F66-OS.apfs not found! Put it in /sdcard/Download/"
+SO_IMG=$(find_file 20F66-SystemOS.apfs) || die "20F66-SystemOS.apfs not found! Put it in /sdcard/Download/"
+ui_print "  OS      : $OS_IMG"
+ui_print "  SystemOS: $SO_IMG"
+
+# Re-mount /sdcard (or /data/media) if we unmounted it above so images are readable!
+# Note: on TWRP, /sdcard is FUSE over /data/media/0 or /data/media. Remount via TWRP or direct bind path.
+if ! ls /sdcard/ >/dev/null 2>&1; then mount /data 2>/dev/null || true; fi
+[ -f "$OS_IMG" ] || OS_IMG=$(find_file 20F66-OS.apfs 3.apfs) || die "OS image unreadable after remount"
+[ -f "$SO_IMG" ] || SO_IMG=$(find_file 20F66-SystemOS.apfs) || die "SO image unreadable after remount"
+
+# 3. Decompress Data sparse seed into RAM/tmp
+ui_print "- Preparing 35 GiB Data APFS seed..."
+"$B/zstd" -dc "$P/apfs/data-sparse.bin.zst" > "$WORK/ds.bin" 2>>"$LOG" || busybox zstd -dc "$P/apfs/data-sparse.bin.zst" > "$WORK/ds.bin" 2>>"$LOG" || die "zstd decompress failed"
+# fallback to busybox zstd if binary not executable
+if [ ! -s "$WORK/ds.bin" ]; then busybox zstd -d -c "$P/apfs/data-sparse.bin.zst" > "$WORK/ds.bin" 2>>"$LOG" || die "zstd fallback failed"; fi
+
+# 4. Write OS/SystemOS/Data/log + commit SHNGROOT on /dev/block/sda32
+ui_print "- Writing OS, SystemOS, Data & verifying full SHA256..."
+"$B/flash165" prepare /dev/block/sda32 "$OS_IMG" "$SO_IMG" "$WORK/ds.bin" "$P/apfs/root-header.bin" >>"$LOG" 2>&1 || { tail -n 5 "$LOG" 2>/dev/null; die "flash165 prepare failed (see $LOG)"; }
+
+# 5. Format ESP (sda31 = 128 MiB) and copy EFI files
+ui_print "- Formatting ESP (nabu_esp / sda31) as FAT32..."
+MKFS="$B/mkfs.fat"
+[ -x "$MKFS" ] || MKFS="/sbin/mkfs.fat"
+"$MKFS" -F 32 -n NABU_ESP /dev/block/sda31 >>"$LOG" 2>&1 || die "mkfs.fat failed on sda31"
+MNT=/tmp/nabu-esp
+mkdir -p "$MNT"
+mount -t vfat -o rw /dev/block/sda31 "$MNT" 2>/dev/null || mount -o rw /dev/block/sda31 "$MNT" || die "mount ESP failed"
+cp -rf "$P/esp/." "$MNT/" || die "copy ESP files failed"
+
+# 6. Build personalized ADT (Wi-Fi/BT MAC from persist)
+RAM_MB=$(awk '/MemTotal/{printf "%d", $2/1024; exit}' /proc/meminfo 2>/dev/null || echo 6144)
+if [ "$RAM_MB" -gt 7168 ]; then TPL="$P/adt/adt-8g.bin"; else TPL="$P/adt/adt-6g.bin"; fi
+WIFI_HEX="a2b2c3d4e5f6"; BT_HEX="010203040506"
+PBLK=$(readlink -f /dev/block/by-name/persist 2>/dev/null || echo "")
+if [ -n "$PBLK" ] && [ -b "$PBLK" ]; then
+  mkdir -p /tmp/persist-ro
+  if mount -t ext4 -o ro,noload "$PBLK" /tmp/persist-ro 2>/dev/null; then
+    if [ -f /tmp/persist-ro/wlan/wlan_mac.bin ] && [ "$(stat -c %s /tmp/persist-ro/wlan/wlan_mac.bin 2>/dev/null)" = "6" ]; then
+      WIFI_HEX=$(od -An -tx1 /tmp/persist-ro/wlan/wlan_mac.bin | tr -d ' \n')
+    fi
+    if [ -f /tmp/persist-ro/bluetooth/.bt_nv.bin ] && [ "$(stat -c %s /tmp/persist-ro/bluetooth/.bt_nv.bin 2>/dev/null)" = "6" ]; then
+      BT_HEX=$(od -An -tx1 /tmp/persist-ro/bluetooth/.bt_nv.bin | tr -d ' \n')
+    fi
+    umount /tmp/persist-ro 2>/dev/null || umount -l /tmp/persist-ro 2>/dev/null || true
+  fi
+fi
+mkdir -p "$MNT/EFI/Nabu16/Payloads"
+"$B/mkadt" "$TPL" "$MNT/EFI/Nabu16/Payloads/kernel.macho.adt" "$WIFI_HEX" "$BT_HEX" >>"$LOG" 2>&1 || die "mkadt failed"
+sync
+umount "$MNT" 2>/dev/null || umount -l "$MNT" 2>/dev/null || true
+cp -f "$P/boot.img" /sdcard/Download/boot-16.5.img 2>/dev/null || cp -f "$P/boot.img" /data/media/0/boot-16.5.img 2>/dev/null || true
+
+ui_print ""
+ui_print "=================================================="
+ui_print " STAGE-2 FINISHED SUCCESSFULLY!"
+ui_print " SHA256 verified for OS, SystemOS and Data."
+ui_print " ESP FAT32 formatted, menu paths fixed, ADT ready."
+ui_print " Next: Reboot -> Bootloader, run: fastboot boot boot-16.5.img"
+ui_print "=================================================="
+exit 0
