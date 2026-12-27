@@ -24,6 +24,7 @@ fi
 $CC -static -O2 -o "$WORK/part165" "$HERE/src/part165.c"
 $CC -static -O2 -o "$WORK/flash165" "$HERE/src/flash165.c"
 $CC -static -O2 -o "$WORK/nabuadt" "$HERE/src/nabuadt.c"
+$CC -static -O2 -o "$WORK/mountro" "$HERE/src/mountro.c"
 
 pack() {
   python3 - "$1" "$2" <<'PY'
@@ -53,7 +54,7 @@ cp "$HERE/meta/p1/说明.txt" "$P1/说明.txt"
 chmod 755 "$P1/META-INF/com/google/android/update-binary"
 
 mkdir -p "$P2/bin" "$P2/payload" "$P2/META-INF/com/google/android"
-cp "$WORK/flash165" "$WORK/nabuadt" "$HERE/prebuilt/mkfs.fat" "$HERE/prebuilt/zstd" "$P2/bin/"
+cp "$WORK/flash165" "$WORK/nabuadt" "$WORK/mountro" "$HERE/prebuilt/mkfs.fat" "$HERE/prebuilt/zstd" "$P2/bin/"
 chmod 755 "$P2/bin/"*
 cp -r "$HERE/esp" "$P2/payload/esp"
 mkdir -p "$P2/payload/adt" "$P2/payload/apfs"
