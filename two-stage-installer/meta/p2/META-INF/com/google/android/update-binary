@@ -82,7 +82,14 @@ MKFS="$B/mkfs.fat"
 MNT=/tmp/nabu-esp
 mkdir -p "$MNT"
 mount -t vfat -o rw /dev/block/sda31 "$MNT" 2>/dev/null || mount -o rw /dev/block/sda31 "$MNT" || die "mount ESP failed"
-cp -rf "$P/esp/." "$MNT/" || die "copy ESP files failed"
+# Copy exactly like the tested old packages (explicit dirs + files)
+mkdir -p "$MNT/EFI/BOOT" "$MNT/EFI/Nabu16/Payloads" "$MNT/EFI/UniXNU"
+cp "$P/esp/EFI/BOOT/BOOTAA64.EFI" "$MNT/EFI/BOOT/" || die "copy BOOTAA64.EFI failed"
+cp "$P/esp/EFI/Nabu16/UniXNU.efi" "$MNT/EFI/Nabu16/" || die "copy UniXNU.efi failed"
+cp "$P/esp/EFI/Nabu16/DarwinBoot.efi" "$MNT/EFI/Nabu16/" || die "copy DarwinBoot.efi failed"
+cp "$P/esp/EFI/UniXNU/unixnu.toml" "$MNT/EFI/UniXNU/" || die "copy unixnu.toml failed"
+cp "$P/esp/EFI/Nabu16/Payloads/kernel.macho" "$MNT/EFI/Nabu16/Payloads/" || die "copy kernel.macho failed"
+cp "$P/esp/EFI/Nabu16/Payloads/bootstrap.apfs" "$MNT/EFI/Nabu16/Payloads/" || die "copy bootstrap.apfs failed"
 
 # 6. Build personalized ADT (Wi-Fi/BT MAC from persist)
 RAM_MB=$(awk '/MemTotal/{printf "%d", $2/1024; exit}' /proc/meminfo 2>/dev/null || echo 6144)
@@ -103,6 +110,7 @@ if [ -n "$PBLK" ] && [ -b "$PBLK" ]; then
 fi
 mkdir -p "$MNT/EFI/Nabu16/Payloads"
 "$B/mkadt" "$TPL" "$MNT/EFI/Nabu16/Payloads/kernel.macho.adt" "$WIFI_HEX" "$BT_HEX" >>"$LOG" 2>&1 || die "mkadt failed"
+[ -s "$MNT/EFI/Nabu16/Payloads/kernel.macho.adt" ] || die "kernel.macho.adt missing after mkadt"
 sync
 umount "$MNT" 2>/dev/null || umount -l "$MNT" 2>/dev/null || true
 cp -f "$P/boot.img" /sdcard/Download/boot-16.5.img 2>/dev/null || cp -f "$P/boot.img" /data/media/0/boot-16.5.img 2>/dev/null || true
