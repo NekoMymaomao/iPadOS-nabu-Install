@@ -21,6 +21,7 @@
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <errno.h>
+#include <time.h>
 
 #define MIB (1024ULL*1024ULL)
 #define GIB (1024ULL*1024*1024ULL)
@@ -41,6 +42,7 @@
 
 static const char *OS_SHA = "57318aff633bd363e9655ec480f7bfed0fc1865ea7d95ff73b7774608a1e51d3";
 static const char *SO_SHA = "c154d02eabfb7a24935b48d4afa847c579d0d6326e67bc90c3f185fd53f436f2";
+static const char *KERNEL_SHA = "d5e68eda1ad930558ed65f44255eb034d7e144ef6b7706291584c41d9357cf02";
 
 // --- small SHA256 ---
 typedef struct { uint32_t st[8]; uint64_t blen; uint8_t buf[64]; size_t pos; } sha256_t;
@@ -69,6 +71,14 @@ static void sha256_block(sha256_t *s, const uint8_t *p){
 static void sha256_init(sha256_t*s){uint32_t iv[8]={0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};memcpy(s->st,iv,32);s->blen=0;s->pos=0;}
 static void sha256_upd(sha256_t*s,const void*d,size_t n){const uint8_t*p=d;s->blen+=(uint64_t)n*8;while(n){size_t c=64-s->pos;if(c>n)c=n;memcpy(s->buf+s->pos,p,c);s->pos+=c;p+=c;n-=c;if(s->pos==64){sha256_block(s,s->buf);s->pos=0;}}}
 static void sha256_fin(sha256_t*s,char hex[65]){uint64_t bitlen=s->blen;uint8_t pad=0x80;sha256_upd(s,&pad,1);s->blen-=8;uint8_t z=0;while(s->pos!=56){sha256_upd(s,&z,1);s->blen-=8;}uint8_t lb[8];for(int i=0;i<8;i++)lb[i]=(bitlen>>(56-8*i))&0xff;sha256_upd(s,lb,8);for(int i=0;i<8;i++)sprintf(hex+i*8,"%08x",s->st[i]);}
+
+static uint32_t crc_tbl[256];
+static void crc32_init(void){for(uint32_t i=0;i<256;i++){uint32_t c=i;for(int k=0;k<8;k++)c=(c&1)?(0xEDB88320U^(c>>1)):(c>>1);crc_tbl[i]=c;}}
+static uint32_t crc32b(const void*p,size_t n){const uint8_t*b=p;uint32_t c=0xffffffffU;for(size_t i=0;i<n;i++)c=crc_tbl[(c^b[i])&0xff]^(c>>8);return c^0xffffffffU;}
+static void w32be_placeholder(void){}
+static void w32le(uint8_t*p,uint32_t v){memcpy(p,&v,4);}
+static void w64le(uint8_t*p,uint64_t v){memcpy(p,&v,8);}
+static int hex_to_bytes(const char*hex,uint8_t*out,int n){for(int i=0;i<n;i++){unsigned v;if(sscanf(hex+2*i,"%2x",&v)!=1)return -1;out[i]=(uint8_t)v;}return 0;}
 
 static int pread_full(int fd,uint64_t off,void*b,size_t n){uint8_t*p=b;while(n){ssize_t r=pread(fd,p,n,(off_t)off);if(r<0){if(errno==EINTR)continue;return -1;}if(r==0)return -2;p+=r;off+=r;n-=r;}return 0;}
 static int pwrite_full(int fd,uint64_t off,const void*b,size_t n){const uint8_t*p=b;while(n){ssize_t w=pwrite(fd,p,n,(off_t)off);if(w<0){if(errno==EINTR)continue;return -1;}if(w==0)return -2;p+=w;off+=w;n-=w;}return 0;}
@@ -218,6 +228,32 @@ int main(int argc,char**argv){
         if(discard_or_zero(fd,LOG_OFF,LOG_LEN,&tot)){close(fd);return 10;}
         fsync(fd); sync();
         progress(tot);
+
+        // 5b. Prepare append-only log slot 1 (span 8): write official NABULG01 manifest at LOG_OFF + 64 MiB
+        {
+            uint8_t lm[4096]; memset(lm,0,sizeof(lm));
+            memcpy(lm,"NABULG01",8);
+            crc32_init();
+            w32le(lm+8,3);                 // manifest_version(8) for dynamic geometry = 3
+            w32le(lm+12,1);                // slot
+            w64le(lm+16,8ULL*64ULL*MIB);   // extent bytes = 8 * SLOT_BYTES (64 MiB)
+            w64le(lm+24,PART_LEN);         // partition_bytes (45 GiB)
+            w64le(lm+32,LOG_OFF);          // reserved_offset (44 GiB)
+            w64le(lm+40,LOG_LEN);          // reserved_bytes (1 GiB)
+            w32le(lm+48,4096);             // block bytes
+            w32le(lm+52,65536);            // max payload
+            int uf=open("/dev/urandom",O_RDONLY);
+            if(uf<0||read(uf,lm+56,16)!=16){fprintf(stderr,"log manifest urandom failed\n");if(uf>=0)close(uf);close(fd);return 10;}
+            close(uf);
+            w64le(lm+72,(uint64_t)time(NULL));
+            if(hex_to_bytes(KERNEL_SHA,lm+80,32)!=0){fprintf(stderr,"bad KERNEL_SHA\n");close(fd);return 10;}
+            w32le(lm+4092,crc32b(lm,4092));
+            uint64_t moff=LOG_OFF + 64ULL*MIB;
+            if(pwrite_full(fd,moff,lm,4096)){perror("write log manifest");close(fd);return 10;}
+            fsync(fd); sync();
+            uint8_t lback[4096]; if(pread_full(fd,moff,lback,4096)||memcmp(lback,lm,4096)!=0){fprintf(stderr,"log manifest readback failed\n");close(fd);return 10;}
+            printf("Log slot 1 manifest written and verified at +%llu MiB.\n",(unsigned long long)(moff/MIB)); fflush(stdout);
+        }
 
         // 6. Read header from file, verify its internal SHA256 and magic, write LAST
         uint8_t hdr[4096]; int hf=open(argv[6],O_RDONLY);
